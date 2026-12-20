@@ -1,0 +1,9 @@
+# Personal study data: never commit exported backups
+my-data-backup-*.json
+study-planner-*.json
+*.backup.json
+
+# macOS and editor clutter
+.DS_Store
+.claude/
+.vscode/

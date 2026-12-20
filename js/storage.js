@@ -1,0 +1,256 @@
+/*
+ * storage.js — the ONLY file that knows where data lives.
+ *
+ * Every function returns a Promise so this file can later be swapped for one
+ * that talks to a real database/API without touching the pages.
+ *
+ * Data shapes:
+ *   Subject: { id, name, colour, archived }
+ *   Block:   { id, date, subjectId, plannedMinutes, startTime|null, note }
+ *   Session: { id, date, subjectId, minutes, blockId|null, note }
+ *
+ * "Done" is not stored on a block: a block is done when a session links to it.
+ */
+const Storage = (() => {
+  const KEY = 'studyPlanner.v1';
+  const VERSION = 1;
+
+  const empty = () => ({ version: VERSION, subjects: [], blocks: [], sessions: [], settings: {} });
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+
+  function uid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  }
+
+  // If saved data can't be read, keep a copy of it instead of letting the next save overwrite it.
+  function load() {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return empty();
+    try {
+      return validate(JSON.parse(raw));
+    } catch (e) {
+      console.error('Could not read saved data; a backup was kept.', e);
+      localStorage.setItem(`${KEY}.backup-${Date.now()}`, raw);
+      return empty();
+    }
+  }
+
+  function persist() {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  }
+
+  // ---------- validation (used on load and import) ----------
+  const isDate = (s) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const isTime = (s) => typeof s === 'string' && /^\d{2}:\d{2}$/.test(s);
+  const toMinutes = (n) => Math.max(0, Math.round(Number(n) || 0));
+
+  function validate(input) {
+    if (!input || typeof input !== 'object') throw new Error('Not a valid data file.');
+    const arr = (k) => {
+      if (input[k] === undefined) return [];
+      if (!Array.isArray(input[k])) throw new Error(`"${k}" must be a list.`);
+      return input[k];
+    };
+    const subjects = arr('subjects').map((s) => {
+      if (!s.id || !s.name) throw new Error('A subject is missing its id or name.');
+      return { id: String(s.id), name: String(s.name), colour: String(s.colour || '#6366f1'), archived: !!s.archived };
+    });
+    const blocks = arr('blocks').map((b) => {
+      if (!b.id || !isDate(b.date) || !b.subjectId) throw new Error('A block is missing its id, date or subject.');
+      return {
+        id: String(b.id), date: b.date, subjectId: String(b.subjectId),
+        plannedMinutes: toMinutes(b.plannedMinutes),
+        startTime: isTime(b.startTime) ? b.startTime : null,
+        note: b.note ? String(b.note) : '',
+      };
+    });
+    const blockIds = new Set(blocks.map((b) => b.id));
+    const sessions = arr('sessions').map((s) => {
+      if (!s.id || !isDate(s.date) || !s.subjectId) throw new Error('A session is missing its id, date or subject.');
+      return {
+        id: String(s.id), date: s.date, subjectId: String(s.subjectId),
+        minutes: toMinutes(s.minutes),
+        blockId: s.blockId && blockIds.has(String(s.blockId)) ? String(s.blockId) : null,
+        note: s.note ? String(s.note) : '',
+      };
+    });
+    const settings = input.settings && typeof input.settings === "object" && !Array.isArray(input.settings) ? { ...input.settings } : {};
+    return { version: VERSION, subjects, blocks, sessions, settings };
+  }
+
+  let data = load(); // after the helpers above are defined
+
+  const inRange = (date, from, to) => (!from || date >= from) && (!to || date <= to);
+  const byDateTime = (a, b) =>
+    a.date.localeCompare(b.date) ||
+    (a.startTime || '99:99').localeCompare(b.startTime || '99:99');
+
+  // ---------- subjects ----------
+  async function getSubjects() {
+    return clone(data.subjects);
+  }
+
+  async function saveSubject(subject) {
+    const s = {
+      id: subject.id || uid(),
+      name: String(subject.name).trim(),
+      colour: subject.colour || '#6366f1',
+      archived: !!subject.archived,
+    };
+    if (!s.name) throw new Error('Subject name is required.');
+    const i = data.subjects.findIndex((x) => x.id === s.id);
+    if (i >= 0) data.subjects[i] = s; else data.subjects.push(s);
+    persist();
+    return clone(s);
+  }
+
+  // Archiving only flips a flag: sessions and blocks are never touched.
+  async function setSubjectArchived(id, archived) {
+    const s = data.subjects.find((x) => x.id === id);
+    if (!s) throw new Error('Subject not found.');
+    s.archived = !!archived;
+    persist();
+    return clone(s);
+  }
+
+  // ---------- blocks ----------
+  async function getBlocks({ from, to } = {}) {
+    return clone(data.blocks.filter((b) => inRange(b.date, from, to)).sort(byDateTime));
+  }
+
+  async function getBlock(id) {
+    const b = data.blocks.find((x) => x.id === id);
+    return b ? clone(b) : null;
+  }
+
+  async function saveBlock(block) {
+    const b = {
+      id: block.id || uid(),
+      date: block.date,
+      subjectId: block.subjectId,
+      plannedMinutes: toMinutes(block.plannedMinutes),
+      startTime: isTime(block.startTime) ? block.startTime : null,
+      note: block.note ? String(block.note).trim() : '',
+    };
+    if (!isDate(b.date)) throw new Error('Block needs a valid date.');
+    if (!b.subjectId) throw new Error('Block needs a subject.');
+    const i = data.blocks.findIndex((x) => x.id === b.id);
+    if (i >= 0) data.blocks[i] = b; else data.blocks.push(b);
+    // A completed block that is moved / re-subjected takes its session with it.
+    data.sessions.forEach((s) => {
+      if (s.blockId === b.id) { s.date = b.date; s.subjectId = b.subjectId; }
+    });
+    persist();
+    return clone(b);
+  }
+
+  // Deleting a completed block keeps its session, which becomes extra work.
+  async function deleteBlock(id) {
+    data.blocks = data.blocks.filter((b) => b.id !== id);
+    data.sessions.forEach((s) => { if (s.blockId === id) s.blockId = null; });
+    persist();
+  }
+
+  // Copy every block of one day to another (added, never replacing; copies are not done).
+  async function copyDay(fromDate, toDate) {
+    const copies = data.blocks
+      .filter((b) => b.date === fromDate)
+      .map((b) => ({ ...b, id: uid(), date: toDate }));
+    data.blocks.push(...copies);
+    persist();
+    return clone(copies);
+  }
+
+  // Tick: create the linked session (replacing any existing one for safety).
+  async function completeBlock(blockId, minutes, note = '') {
+    const b = data.blocks.find((x) => x.id === blockId);
+    if (!b) throw new Error('Block not found.');
+    data.sessions = data.sessions.filter((s) => s.blockId !== blockId);
+    const s = { id: uid(), date: b.date, subjectId: b.subjectId, minutes: toMinutes(minutes), blockId, note: String(note || '').trim() };
+    data.sessions.push(s);
+    persist();
+    return clone(s);
+  }
+
+  // Untick: delete the linked session.
+  async function uncompleteBlock(blockId) {
+    data.sessions = data.sessions.filter((s) => s.blockId !== blockId);
+    persist();
+  }
+
+  // ---------- sessions ----------
+  async function getSessions({ from, to } = {}) {
+    return clone(data.sessions.filter((s) => inRange(s.date, from, to)).sort((a, b) => a.date.localeCompare(b.date)));
+  }
+
+  async function saveSession(session) {
+    const s = {
+      id: session.id || uid(),
+      date: session.date,
+      subjectId: session.subjectId,
+      minutes: toMinutes(session.minutes),
+      blockId: session.blockId || null,
+      note: session.note ? String(session.note).trim() : '',
+    };
+    if (!isDate(s.date)) throw new Error('Session needs a valid date.');
+    if (!s.subjectId) throw new Error('Session needs a subject.');
+    const i = data.sessions.findIndex((x) => x.id === s.id);
+    if (i >= 0) data.sessions[i] = s; else data.sessions.push(s);
+    persist();
+    return clone(s);
+  }
+
+  async function deleteSession(id) {
+    data.sessions = data.sessions.filter((s) => s.id !== id);
+    persist();
+  }
+
+  // ---------- settings (small key/value app preferences, included in export) ----------
+  async function getSetting(key, fallback = null) {
+    return key in data.settings ? clone(data.settings[key]) : fallback;
+  }
+
+  async function setSetting(key, value) {
+    data.settings[key] = value;
+    persist();
+  }
+
+  // ---------- study timer (one at a time; device-local, not exported) ----------
+  // Timer: { subjectId, blockId|null, startDate, accumulatedMs, runningSince|null }
+  const TIMER_KEY = `${KEY}.timer`;
+
+  async function getTimer() {
+    try { return JSON.parse(localStorage.getItem(TIMER_KEY)) || null; } catch { return null; }
+  }
+
+  async function saveTimer(timer) {
+    localStorage.setItem(TIMER_KEY, JSON.stringify(timer));
+    return clone(timer);
+  }
+
+  async function clearTimer() {
+    localStorage.removeItem(TIMER_KEY);
+  }
+
+  // ---------- export / import ----------
+  async function exportAll() {
+    return { ...clone(data), exportedAt: new Date().toISOString() };
+  }
+
+  // Replaces everything. Throws (and changes nothing) if the file is invalid.
+  async function importAll(obj) {
+    const next = validate(obj);
+    data = next;
+    persist();
+  }
+
+  return {
+    getSubjects, saveSubject, setSubjectArchived,
+    getBlocks, getBlock, saveBlock, deleteBlock, copyDay, completeBlock, uncompleteBlock,
+    getSessions, saveSession, deleteSession,
+    getSetting, setSetting,
+    getTimer, saveTimer, clearTimer,
+    exportAll, importAll,
+  };
+})();
