@@ -6,12 +6,12 @@ Pages.today = (() => {
   const fmt = Dates.formatMinutes;
   let root;
   let ctx = null;
-  const NAME = 'Zak'; // shown in the greeting
+  let name = ''; // from Settings; cached so the greeting can refresh without waiting
 
   function greeting() {
     const h = new Date().getHours();
     const part = h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 17 ? 'afternoon' : 'evening';
-    return `Good ${part}, ${NAME}`;
+    return name ? `Good ${part}, ${name}` : `Good ${part}`;
   }
 
   // Circular progress ring.
@@ -34,6 +34,8 @@ Pages.today = (() => {
       Storage.getSessions({ from: date, to: date }),
     ]);
     const missed = await Actions.missedBlocks();
+    name = await Storage.getSetting('name', '');
+    const backup = await Actions.backupDue();
     const timer = Timer.current();
     const subj = Object.fromEntries(subjects.map((s) => [s.id, s]));
     const sessionByBlock = Object.fromEntries(sessions.filter((s) => s.blockId).map((s) => [s.blockId, s]));
@@ -51,7 +53,7 @@ Pages.today = (() => {
     root.innerHTML = `
       <div class="page-head">
         <div>
-          <h1 data-greeting>${greeting()}</h1>
+          <h1><span data-greeting>${esc(greeting())}</span>${name ? '' : `<button class="btn btn-ghost btn-small add-name" data-action="add-name">${icon('plus', 14)} Add your name</button>`}</h1>
           <div class="muted">${esc(Dates.formatLong(date))}</div>
         </div>
       </div>
@@ -76,6 +78,18 @@ Pages.today = (() => {
       </div>
       </div>
       <div class="col-main">
+      ${backup ? `
+        <div class="card backup-nudge">
+          <div class="carry-icon">${icon('download', 18)}</div>
+          <div class="carry-text">
+            <strong>${backup.last ? `Last backup was ${backup.days} days ago` : 'Back up your study data'}</strong>
+            <span class="muted small">Your data lives only in this browser. A backup file lets you get it back if it's ever cleared.</span>
+          </div>
+          <div class="carry-actions">
+            <button class="btn btn-ghost btn-small" data-action="snooze-backup">Later</button>
+            <button class="btn btn-primary btn-small" data-action="backup-now">Export backup</button>
+          </div>
+        </div>` : ''}
       ${missed.length ? `
         <div class="card carry">
           <div class="carry-icon">${icon('forward', 18)}</div>
@@ -172,7 +186,7 @@ Pages.today = (() => {
     Actions.toggleBlock(block, ctx.subj[block.subjectId], box.checked, refresh);
   }
 
-  function onClick(e) {
+  async function onClick(e) {
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const id = btn.dataset.id;
@@ -182,6 +196,18 @@ Pages.today = (() => {
       case 'add-extra': return Actions.editSession(ctx.subjects, { date: ctx.date }, refresh);
       case 'edit-session': return Actions.editSession(ctx.subjects, ctx.sessions.find((x) => x.id === id), refresh);
       case 'carry-over': return Actions.carryOver(ctx.missed, ctx.subjects, refresh);
+      case 'backup-now': await Actions.exportBackup(); return refresh();
+      case 'snooze-backup':
+        await Actions.snoozeBackup(3);
+        await refresh();
+        UI.toast('OK, I\'ll remind you in a few days');
+        return;
+      case 'add-name': {
+        const v = await UI.form({ title: 'What should I call you?', submitLabel: 'Save', fields: [{ name: 'name', label: 'Your name', required: true }] });
+        if (!v || !v.name.trim()) return;
+        await Storage.setSetting('name', v.name.trim());
+        return refresh();
+      }
       case 'dismiss-missed': return Actions.dismissMissed(refresh);
       case 'start-timer': {
         const b = ctx.blocks.find((x) => x.id === id);

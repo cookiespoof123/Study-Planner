@@ -203,5 +203,39 @@ const Actions = (() => {
     UI.toast('Dismissed', async () => { await Storage.setSetting(CARRY_KEY, prevSeen); await refresh(); });
   }
 
-  return { editBlock, deleteBlock, moveBlock, toggleBlock, editSession, deleteSession, copyDay, missedBlocks, carryOver, dismissMissed };
+  // ---------- backups ----------
+  async function exportBackup() {
+    const data = await Storage.exportAll();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `study-planner-${Dates.today()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await Storage.markBackedUp();
+    UI.toast('Backup downloaded · keep it somewhere safe');
+  }
+
+  // Remind to back up when there is data and no backup for BACKUP_DAYS (or never).
+  const BACKUP_DAYS = 14;
+  const SNOOZE_KEY = 'backupReminderSnoozedUntil';
+
+  async function backupDue() {
+    if (!(await Storage.hasData()) || !Storage.getStatus().persistent) return false;
+    const snoozed = await Storage.getSetting(SNOOZE_KEY, null);
+    if (snoozed && snoozed >= Dates.today()) return false;
+    const last = await Storage.getLastBackup();
+    if (!last) return { last: null };
+    const days = Math.floor((Date.now() - new Date(last).getTime()) / 86400000);
+    return days >= BACKUP_DAYS ? { last, days } : false;
+  }
+
+  async function snoozeBackup(days = 3) {
+    await Storage.setSetting(SNOOZE_KEY, Dates.addDays(Dates.today(), days - 1));
+  }
+
+  return { editBlock, deleteBlock, moveBlock, toggleBlock, editSession, deleteSession, copyDay, missedBlocks, carryOver, dismissMissed, exportBackup, backupDue, snoozeBackup };
 })();

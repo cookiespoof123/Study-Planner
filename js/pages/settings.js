@@ -1,4 +1,4 @@
-/* Settings page: subjects (add / edit / archive) and JSON export / import. */
+/* Settings page: your name, subjects (add / edit / archive), backups, snapshots, export / import. */
 window.Pages = window.Pages || {};
 
 Pages.settings = (() => {
@@ -17,6 +17,11 @@ Pages.settings = (() => {
     subjects = await Storage.getSubjects();
     const active = subjects.filter((s) => !s.archived);
     const archived = subjects.filter((s) => s.archived);
+    const [name, snapshots, persistence, lastBackup] = await Promise.all([
+      Storage.getSetting('name', ''), Storage.getSnapshots(), Storage.getPersistence(), Storage.getLastBackup(),
+    ]);
+    const saving = Storage.getStatus();
+    const backupFresh = !!lastBackup && Date.now() - new Date(lastBackup).getTime() < 14 * 86400000;
 
     root.innerHTML = `
       <div class="page-head"><h1>Settings</h1></div>
@@ -43,18 +48,73 @@ Pages.settings = (() => {
 
       </div>
       <div class="col-side">
+      <div class="section-head"><h2>You</h2></div>
+      <form class="card name-form" data-form="name">
+        <label class="field-label" for="settings-name">Your name</label>
+        <div class="name-row">
+          <input id="settings-name" type="text" name="name" value="${esc(name)}" placeholder="e.g. Alex" maxlength="30" autocomplete="given-name">
+          <button class="btn" type="submit">Save</button>
+        </div>
+        <p class="muted small">Shown in the greeting on Today. Leave empty for just "Good morning".</p>
+      </form>
+
       <div class="section-head"><h2>Your data</h2></div>
       <div class="card">
-        <p class="muted" style="margin-top:0">Everything is saved in this browser on this device. Export a backup now and then, or to move your data to another device.</p>
+        <ul class="status-list">
+          ${statusRow(saving.persistent, saving.persistent ? 'Saving in this browser' : 'Not saving: changes are lost when you close this tab')}
+          ${statusRow(persistence === 'kept', persistence === 'kept' ? 'Browser will keep your data'
+            : persistence === 'unsupported' ? 'This browser can\u2019t promise to keep data'
+            : 'Browser may clear data if space runs low', persistence === 'not-guaranteed' ? `<button class="link-btn" data-action="ask-persist">Ask again</button>` : '')}
+          ${statusRow(backupFresh, lastBackup ? `Last backup ${ago(lastBackup)}` : 'No backup yet')}
+        </ul>
+        <p class="muted small">Your data lives in this browser on this device. Export a backup now and then and keep the file somewhere safe (e.g. iCloud Drive or Google Drive).</p>
         <div class="actions">
-          <button class="btn" data-action="export">${icon('download', 16)} Export JSON</button>
-          <button class="btn" data-action="import">${icon('upload', 16)} Import JSON…</button>
+          <button class="btn btn-primary" data-action="export">${icon('download', 16)} Export backup</button>
+          <button class="btn" data-action="import">${icon('upload', 16)} Import…</button>
           <input type="file" accept="application/json,.json" data-file hidden>
         </div>
+      </div>
+
+      <div class="section-head"><h2>Automatic snapshots</h2></div>
+      <div class="card">
+        <p class="muted small" style="margin-top:0">A copy is saved on this device each day you use the app (last 7 days), and before every import or restore. Use one to undo a mistake.</p>
+        ${snapshots.length ? `<ul class="snap-list">${snapshots.map(snapshotRow).join('')}</ul>`
+          : `<div class="muted small">No snapshots yet. The first one is saved once you have some data.</div>`}
       </div>
       </div>
       </div>
     `;
+  }
+
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const countText = (c) => `${plural(c.subjects, 'subject')}, ${plural(c.blocks, 'block')}, ${plural(c.sessions, 'session')}`;
+
+  const REASONS = { daily: 'Daily', 'before-import': 'Before import', 'before-restore': 'Before restore' };
+
+  function snapshotRow(s) {
+    const c = s.counts;
+    const when = new Date(s.takenAt);
+    const day = s.day === Dates.today() ? 'Today' : s.day === Dates.addDays(Dates.today(), -1) ? 'Yesterday' : Dates.formatShort(s.day);
+    const time = when.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `
+      <li class="snap">
+        <div class="snap-text">
+          <span><strong>${esc(day)}, ${esc(time)}</strong> <span class="tag">${esc(REASONS[s.reason] || s.reason)}</span></span>
+          <span class="muted small">${c.subjects} subject${c.subjects === 1 ? '' : 's'} · ${c.blocks} block${c.blocks === 1 ? '' : 's'} · ${c.sessions} session${c.sessions === 1 ? '' : 's'}</span>
+        </div>
+        <button class="btn btn-small" data-action="restore-snapshot" data-snap="${esc(s.id)}">${icon('restore', 15)} Restore</button>
+      </li>`;
+  }
+
+  function statusRow(ok, text, extra = '') {
+    return `<li class="${ok ? 'ok' : 'warn'}"><span class="status-dot" aria-hidden="true">${ok ? icon('check', 13) : '!'}</span><span>${esc(text)}</span>${extra}</li>`;
+  }
+
+  function ago(iso) {
+    const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+    if (days <= 0) return 'today';
+    if (days === 1) return 'yesterday';
+    return `${days} days ago`;
   }
 
   function subjectItem(s, highlight) {
@@ -73,6 +133,15 @@ Pages.settings = (() => {
   const refresh = (id) => render(root, id);
 
   async function onSubmit(e) {
+    const nameForm = e.target.closest('[data-form="name"]');
+    if (nameForm) {
+      e.preventDefault();
+      const name = nameForm.querySelector('[name="name"]').value.trim();
+      await Storage.setSetting('name', name);
+      await refresh();
+      UI.toast(name ? `Hi ${name}!` : 'Name removed');
+      return;
+    }
     const form = e.target.closest('[data-form="add-subject"]');
     if (!form) return;
     e.preventDefault();
@@ -116,7 +185,14 @@ Pages.settings = (() => {
         await refresh(s.id);
         UI.toast(`${s.name} restored`);
         return;
-      case 'export': return exportData();
+      case 'export': await Actions.exportBackup(); return refresh();
+      case 'ask-persist': {
+        const r = await Storage.askPersistence();
+        await refresh();
+        UI.toast(r === 'kept' ? 'The browser will keep your data' : 'The browser said no for now. Bookmarking the app and using it often usually helps.');
+        return;
+      }
+      case 'restore-snapshot': return restoreSnapshot(btn.dataset.snap);
       case 'import': root.querySelector('[data-file]').click();
     }
   }
@@ -130,18 +206,20 @@ Pages.settings = (() => {
     });
   }
 
-  async function exportData() {
-    const data = await Storage.exportAll();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `study-planner-${Dates.today()}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    UI.toast('Backup downloaded');
+  async function restoreSnapshot(id) {
+    const snap = (await Storage.getSnapshots()).find((s) => s.id === id);
+    if (!snap) return UI.toast('That snapshot no longer exists.');
+    const c = snap.counts;
+    const ok = await UI.confirm('Restore this snapshot?',
+      `Your data goes back to how it was then (${countText(c)}). Your current data is kept as a snapshot, so you can undo this.`, 'Restore');
+    if (!ok) return;
+    const beforeId = await Storage.restoreSnapshot(id);
+    await refresh();
+    window.dispatchEvent(new Event('data-changed'));
+    UI.toast('Snapshot restored', async () => {
+      await Storage.restoreSnapshot(beforeId);
+      await refresh();
+    });
   }
 
   async function onFile(e) {
@@ -162,7 +240,7 @@ Pages.settings = (() => {
     try {
       await Storage.importAll(parsed);
       await refresh();
-      UI.toast('Data imported');
+      UI.toast('Data imported · your previous data was kept as a snapshot');
     } catch (err) {
       UI.toast(`Import failed: ${err.message}`);
     }

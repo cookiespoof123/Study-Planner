@@ -13,6 +13,10 @@
  */
 const Storage = (() => {
   const KEY = 'studyPlanner.v1';
+  const SNAP_KEY = `${KEY}.snapshots`;     // device-local safety copies, not exported
+  const BACKUP_KEY = `${KEY}.lastBackup`;   // when this device last exported a backup
+  const SNAP_DAILY_KEEP = 7;
+  const SNAP_OTHER_KEEP = 5;
   const VERSION = 1;
 
   const empty = () => ({ version: VERSION, subjects: [], blocks: [], sessions: [], settings: {} });
@@ -89,6 +93,8 @@ const Storage = (() => {
 
   function persist() {
     write(KEY, JSON.stringify(data));
+    maybeDailySnapshot();
+    requestPersistence();
   }
 
   // ---------- validation (used on load and import) ----------
@@ -296,17 +302,116 @@ const Storage = (() => {
     return () => listeners.delete(fn);
   }
 
+  // ---------- snapshots (automatic safety copies on this device) ----------
+  // One "daily" copy for each day the app is used (last 7 kept), plus copies taken just
+  // before an import or a restore (last 5 kept). Snapshots are never exported.
+  // A snapshot: { id, takenAt (ISO), day (YYYY-MM-DD), reason: 'daily'|'before-import'|'before-restore', data }
+  const localDay = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const hasContent = (d) => d.subjects.length || d.blocks.length || d.sessions.length;
+
+  function readSnapshots() {
+    try {
+      const list = JSON.parse(read(SNAP_KEY));
+      return Array.isArray(list) ? list.filter((s) => s && s.id && s.data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Snapshots are a bonus: if the browser refuses to store them, carry on quietly.
+  function writeSnapshots(list) {
+    const daily = list.filter((s) => s.reason === 'daily').slice(0, SNAP_DAILY_KEEP);
+    const other = list.filter((s) => s.reason !== 'daily').slice(0, SNAP_OTHER_KEEP);
+    const kept = [...daily, ...other].sort((a, b) => b.takenAt.localeCompare(a.takenAt));
+    try { backend.setItem(SNAP_KEY, JSON.stringify(kept)); } catch (e) { console.warn('Snapshot not saved', e); }
+  }
+
+  function takeSnapshot(reason) {
+    const snap = { id: uid(), takenAt: new Date().toISOString(), day: localDay(), reason, data: clone(data) };
+    writeSnapshots([snap, ...readSnapshots()]);
+    return snap;
+  }
+
+  let lastDailySnapshot = null;
+  function maybeDailySnapshot() {
+    const day = localDay();
+    if (lastDailySnapshot === day || !hasContent(data)) return;
+    if (!readSnapshots().some((s) => s.reason === 'daily' && s.day === day)) takeSnapshot('daily');
+    lastDailySnapshot = day;
+  }
+
+  const summarise = (d) => ({ subjects: d.subjects.length, blocks: d.blocks.length, sessions: d.sessions.length });
+
+  async function getSnapshots() {
+    return readSnapshots().map(({ id, takenAt, day, reason, data: d }) => ({ id, takenAt, day, reason, counts: summarise(d) }));
+  }
+
+  // Replaces everything with a snapshot. The current data is kept as a "before-restore"
+  // snapshot first; its id is returned so the restore can be undone.
+  async function restoreSnapshot(id) {
+    const snap = readSnapshots().find((s) => s.id === id);
+    if (!snap) throw new Error('That snapshot no longer exists.');
+    const next = validate(snap.data);
+    const before = takeSnapshot('before-restore');
+    data = next;
+    persist();
+    return before.id;
+  }
+
+  // ---------- keeping data, backups ----------
+  // Ask the browser not to clear this site's storage when space is low or it goes unused
+  // (Safari otherwise may after ~7 days without a visit). Chrome/Edge/Safari decide silently;
+  // Firefox asks the user. Asked at most once per page load, on the first change.
+  let persistenceAsked = false;
+  function requestPersistence() {
+    if (persistenceAsked || !local || !navigator.storage || !navigator.storage.persist) return;
+    persistenceAsked = true;
+    navigator.storage.persisted()
+      .then((already) => already || navigator.storage.persist())
+      .catch(() => {});
+  }
+
+  // 'kept' | 'not-guaranteed' | 'unsupported'
+  async function getPersistence() {
+    if (!local || !navigator.storage || !navigator.storage.persisted) return 'unsupported';
+    try { return (await navigator.storage.persisted()) ? 'kept' : 'not-guaranteed'; } catch { return 'unsupported'; }
+  }
+
+  async function askPersistence() {
+    if (!local || !navigator.storage || !navigator.storage.persist) return 'unsupported';
+    try { return (await navigator.storage.persist()) ? 'kept' : 'not-guaranteed'; } catch { return 'unsupported'; }
+  }
+
+  async function getLastBackup() {
+    return read(BACKUP_KEY) || null;
+  }
+
+  async function markBackedUp() {
+    write(BACKUP_KEY, new Date().toISOString());
+  }
+
+  async function hasData() {
+    return !!hasContent(data);
+  }
+
   // ---------- export / import ----------
   async function exportAll() {
     return { ...clone(data), exportedAt: new Date().toISOString() };
   }
 
   // Replaces everything. Throws (and changes nothing) if the file is invalid.
+  // The data it replaces is kept as a "before-import" snapshot.
   async function importAll(obj) {
     const next = validate(obj);
+    if (hasContent(data)) takeSnapshot('before-import');
     data = next;
     persist();
   }
+
+  maybeDailySnapshot(); // last, once every helper above exists
 
   return {
     getSubjects, saveSubject, setSubjectArchived,
@@ -315,6 +420,8 @@ const Storage = (() => {
     getSetting, setSetting,
     getTimer, saveTimer, clearTimer,
     getStatus, onStatusChange,
+    getSnapshots, restoreSnapshot,
+    getPersistence, askPersistence, getLastBackup, markBackedUp, hasData,
     exportAll, importAll,
   };
 })();
