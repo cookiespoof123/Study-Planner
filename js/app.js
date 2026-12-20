@@ -58,3 +58,32 @@ document.addEventListener('visibilitychange', () => {
     route();
   }
 });
+
+// Warn clearly when changes can't be saved (blocked storage, or a failed write).
+(function saveWarning() {
+  const el = document.getElementById('save-warning');
+  const MESSAGES = {
+    blocked: {
+      title: 'Your changes are not being saved',
+      text: 'This browser is blocking storage, so anything you add disappears when you close this tab. Open the app in a normal (not private) Chrome, Edge or Firefox window.',
+    },
+    'write-failed': {
+      title: 'Your last change could not be saved',
+      text: 'The browser refused to save (its storage may be full). Export a backup from Settings now so nothing is lost.',
+    },
+  };
+  function show(status) {
+    const msg = !status.persistent && MESSAGES[status.reason];
+    el.hidden = !msg;
+    document.body.classList.toggle('has-save-warning', !!msg);
+    if (!msg) { el.innerHTML = ''; return; }
+    el.innerHTML = `
+      <div class="save-warning-inner">
+        <strong>${UI.esc(msg.title)}</strong>
+        <span>${UI.esc(msg.text)}</span>
+        <a class="btn btn-small" href="#settings">Export backup</a>
+      </div>`;
+  }
+  show(Storage.getStatus());
+  Storage.onStatusChange(show);
+})();

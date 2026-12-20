@@ -23,21 +23,72 @@ const Storage = (() => {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   }
 
+  // ---------- where bytes go ----------
+  // Use localStorage if the browser allows it. Some browsers block it (private windows,
+  // strict privacy settings, some file:// setups); then fall back to memory so the app
+  // still works, and report it through status() so the page can warn the user.
+  const memory = new Map();
+  const memoryBackend = {
+    getItem: (k) => (memory.has(k) ? memory.get(k) : null),
+    setItem: (k, v) => { memory.set(k, String(v)); },
+    removeItem: (k) => { memory.delete(k); },
+  };
+  const local = (() => {
+    try {
+      const ls = window.localStorage;
+      ls.setItem('__studyPlanner_probe__', '1');
+      ls.removeItem('__studyPlanner_probe__');
+      return ls;
+    } catch {
+      return null;
+    }
+  })();
+  const backend = local || memoryBackend;
+
+  let status = local
+    ? { persistent: true, reason: null }
+    : { persistent: false, reason: 'blocked' };
+  const listeners = new Set();
+  function setStatus(next) {
+    status = next;
+    listeners.forEach((fn) => { try { fn({ ...status }); } catch (e) { console.error(e); } });
+  }
+
+  function write(key, value) {
+    try {
+      backend.setItem(key, value);
+      if (!status.persistent && local) setStatus({ persistent: true, reason: null }); // recovered
+    } catch (e) {
+      console.error('Saving failed', e);
+      memoryBackend.setItem(key, value); // keep it for this visit at least
+      setStatus({ persistent: false, reason: 'write-failed' });
+    }
+  }
+
+  function read(key) {
+    try { return backend.getItem(key); } catch { return memoryBackend.getItem(key); }
+  }
+
+  function remove(key) {
+    try { backend.removeItem(key); } catch { /* nothing to do */ }
+    memoryBackend.removeItem(key);
+  }
+
   // If saved data can't be read, keep a copy of it instead of letting the next save overwrite it.
   function load() {
-    const raw = localStorage.getItem(KEY);
+    const raw = read(KEY);
     if (!raw) return empty();
     try {
       return validate(JSON.parse(raw));
     } catch (e) {
       console.error('Could not read saved data; a backup was kept.', e);
-      localStorage.setItem(`${KEY}.backup-${Date.now()}`, raw);
+      write(`${KEY}.backup-${Date.now()}`, raw);
       return empty();
     }
   }
 
   function persist() {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    write(KEY, JSON.stringify(data));
   }
 
   // ---------- validation (used on load and import) ----------
@@ -221,16 +272,28 @@ const Storage = (() => {
   const TIMER_KEY = `${KEY}.timer`;
 
   async function getTimer() {
-    try { return JSON.parse(localStorage.getItem(TIMER_KEY)) || null; } catch { return null; }
+    try { return JSON.parse(read(TIMER_KEY)) || null; } catch { return null; }
   }
 
   async function saveTimer(timer) {
-    localStorage.setItem(TIMER_KEY, JSON.stringify(timer));
+    write(TIMER_KEY, JSON.stringify(timer));
     return clone(timer);
   }
 
   async function clearTimer() {
-    localStorage.removeItem(TIMER_KEY);
+    remove(TIMER_KEY);
+  }
+
+  // ---------- save status ----------
+  // { persistent: true } normally. { persistent: false, reason: "blocked" | "write-failed" } when
+  // changes only last until the tab is closed.
+  function getStatus() {
+    return { ...status };
+  }
+
+  function onStatusChange(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
   }
 
   // ---------- export / import ----------
@@ -251,6 +314,7 @@ const Storage = (() => {
     getSessions, saveSession, deleteSession,
     getSetting, setSetting,
     getTimer, saveTimer, clearTimer,
+    getStatus, onStatusChange,
     exportAll, importAll,
   };
 })();
