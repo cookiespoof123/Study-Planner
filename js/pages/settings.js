@@ -21,15 +21,16 @@ Pages.settings = (() => {
       Storage.getSetting('name', ''), Storage.getSnapshots(), Storage.getPersistence(), Storage.getLastBackup(),
     ]);
     const saving = Storage.getStatus();
+    const theme = Storage.getTheme();
     const backupFresh = !!lastBackup && Date.now() - new Date(lastBackup).getTime() < 14 * 86400000;
 
     root.innerHTML = `
-      <div class="page-head"><h1>Settings</h1></div>
+      <div class="page-head enter"><h1>Settings</h1></div>
 
       <div class="cols settings-cols">
       <div class="col-main">
-      <div class="section-head"><h2>Subjects</h2></div>
-      <form class="card add-subject" data-form="add-subject">
+      <div class="section-head enter"><h2>Subjects</h2></div>
+      <form class="card add-subject enter" data-form="add-subject">
         <label class="colour-pick" title="Pick a colour">
           <input type="color" name="colour" value="${nextColour()}" aria-label="Colour">
         </label>
@@ -37,7 +38,7 @@ Pages.settings = (() => {
         <button class="btn btn-primary" type="submit">${icon('plus', 16)} Add</button>
       </form>
       ${active.length ? `<ul class="list">${active.map((s) => subjectItem(s, s.id === highlightId)).join('')}</ul>`
-        : `<div class="empty">No subjects yet. Add the first one above.</div>`}
+        : `<div class="empty enter"><span class="empty-icon">${icon('plus', 20)}</span>No subjects yet. Add the first one above, like Maths or History.</div>`}
 
       ${archived.length ? `
         <details class="archived">
@@ -48,8 +49,8 @@ Pages.settings = (() => {
 
       </div>
       <div class="col-side">
-      <div class="section-head"><h2>You</h2></div>
-      <form class="card name-form" data-form="name">
+      <div class="section-head enter"><h2>You</h2></div>
+      <form class="card name-form enter" data-form="name">
         <label class="field-label" for="settings-name">Your name</label>
         <div class="name-row">
           <input id="settings-name" type="text" name="name" value="${esc(name)}" placeholder="e.g. Alex" maxlength="30" autocomplete="given-name">
@@ -58,8 +59,17 @@ Pages.settings = (() => {
         <p class="muted small">Shown in the greeting on Today. Leave empty for just "Good morning".</p>
       </form>
 
-      <div class="section-head"><h2>Your data</h2></div>
-      <div class="card">
+      <div class="section-head enter"><h2>Appearance</h2></div>
+      <div class="card theme-card enter">
+        <div class="segmented" role="radiogroup" aria-label="Colour theme">
+          ${[['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, label]) => `
+            <button type="button" role="radio" aria-checked="${theme === k}" class="${theme === k ? 'active' : ''}" data-action="theme" data-theme="${k}">${label}</button>`).join('')}
+        </div>
+        <p class="muted small" style="margin:0">Auto follows your device's light or dark setting. Saved on this device only.</p>
+      </div>
+
+      <div class="section-head enter"><h2>Your data</h2></div>
+      <div class="card enter">
         <ul class="status-list">
           ${statusRow(saving.persistent, saving.persistent ? 'Saving in this browser' : 'Not saving: changes are lost when you close this tab')}
           ${statusRow(persistence === 'kept', persistence === 'kept' ? 'Browser will keep your data'
@@ -75,8 +85,8 @@ Pages.settings = (() => {
         </div>
       </div>
 
-      <div class="section-head"><h2>Automatic snapshots</h2></div>
-      <div class="card">
+      <div class="section-head enter"><h2>Automatic snapshots</h2></div>
+      <div class="card enter">
         <p class="muted small" style="margin-top:0">A copy is saved on this device each day you use the app (last 7 days), and before every import or restore. Use one to undo a mistake.</p>
         ${snapshots.length ? `<ul class="snap-list">${snapshots.map(snapshotRow).join('')}</ul>`
           : `<div class="muted small">No snapshots yet. The first one is saved once you have some data.</div>`}
@@ -119,7 +129,7 @@ Pages.settings = (() => {
 
   function subjectItem(s, highlight) {
     return `
-      <li class="item ${s.archived ? 'is-archived' : ''} ${highlight ? 'flash' : ''}" style="--c:${esc(s.colour)}">
+      <li class="item enter ${s.archived ? 'is-archived' : ''} ${highlight ? 'flash' : ''}" style="--c:${esc(s.colour)}">
         <span class="swatch"></span>
         <button class="item-body" data-action="edit" data-id="${esc(s.id)}" aria-label="Edit ${esc(s.name)}">
           <span class="item-title">${esc(s.name)}</span>
@@ -163,6 +173,15 @@ Pages.settings = (() => {
     if (!btn) return;
     const s = subjects.find((x) => x.id === btn.dataset.id);
     switch (btn.dataset.action) {
+      case 'theme':
+        Storage.setTheme(btn.dataset.theme);
+        App.applyTheme();
+        root.querySelectorAll('[data-action="theme"]').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-checked', on);
+        });
+        return;
       case 'edit': {
         const v = await UI.form({
           title: 'Edit subject',

@@ -411,6 +411,18 @@ const Storage = (() => {
     persist();
   }
 
+  // ---------- appearance (device-local, not exported) ----------
+  // "auto" follows the device setting; "light" or "dark" forces one. Synchronous so the
+  // page can pick its colours before it first draws.
+  const THEME_KEY = `${KEY}.theme`;
+  function getTheme() {
+    const t = read(THEME_KEY);
+    return t === 'light' || t === 'dark' ? t : 'auto';
+  }
+  function setTheme(theme) {
+    if (theme === 'auto') remove(THEME_KEY); else write(THEME_KEY, theme);
+  }
+
   maybeDailySnapshot(); // last, once every helper above exists
 
   return {
@@ -419,6 +431,7 @@ const Storage = (() => {
     getSessions, saveSession, deleteSession,
     getSetting, setSetting,
     getTimer, saveTimer, clearTimer,
+    getTheme, setTheme,
     getStatus, onStatusChange,
     getSnapshots, restoreSnapshot,
     getPersistence, askPersistence, getLastBackup, markBackedUp, hasData,

@@ -13,6 +13,46 @@ document.querySelector('.nav').innerHTML = NAV.map((n) =>
 
 const HANDLERS = ['onclick', 'onchange', 'onsubmit', 'ondragstart', 'ondragover', 'ondragleave', 'ondrop', 'ondragend'];
 
+// ---------- light / dark ----------
+// "auto" follows the device; Settings can force light or dark on this device.
+const App = (() => {
+  const media = matchMedia('(prefers-color-scheme: dark)');
+  function applyTheme() {
+    const choice = Storage.getTheme();
+    const dark = choice === 'dark' || (choice === 'auto' && media.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.querySelector('meta[name="theme-color"]').content = dark ? '#101216' : '#f4f5f8';
+  }
+  media.addEventListener('change', applyTheme);
+  applyTheme();
+  return { applyTheme };
+})();
+
+// ---------- loading skeleton (only if a page takes longer than a moment) ----------
+const SKELETON = `
+  <div class="skeleton" aria-busy="true" aria-label="Loading">
+    <div class="skeleton-line title"></div>
+    <div class="skeleton-line short"></div>
+    <div class="skeleton-block tall"></div>
+    <div class="skeleton-block"></div>
+    <div class="skeleton-block"></div>
+    <div class="skeleton-block"></div>
+  </div>`;
+const SKELETON_AFTER = 150; // ms; local data is usually faster, so it rarely shows
+const SLOW_DEMO = new URLSearchParams(location.search).has('slow'); // ?slow shows the skeleton on purpose
+
+// Number each block that should rise in (top to bottom) so the page builds in a quick cascade.
+// Entrances play once when a page opens, never on later redraws.
+let enterTimer;
+function playEntrance(root) {
+  root.querySelectorAll('.enter').forEach((el, i) => el.style.setProperty('--i', Math.min(i, 8)));
+  root.classList.remove('is-entering');
+  void root.offsetWidth;
+  root.classList.add('is-entering');
+  clearTimeout(enterTimer);
+  enterTimer = setTimeout(() => root.classList.remove('is-entering'), 1100);
+}
+
 async function route(animate = false) {
   const name = (location.hash.slice(1) || 'today').split('?')[0];
   const page = Pages[name] ? name : 'today';
@@ -25,22 +65,21 @@ async function route(animate = false) {
   const root = document.getElementById('app');
   HANDLERS.forEach((h) => { root[h] = null; });
   if (Pages[page].mount) Pages[page].mount(root);
+  const skeleton = animate ? setTimeout(() => { root.innerHTML = SKELETON; }, SKELETON_AFTER) : null;
   try {
+    if (animate && SLOW_DEMO) await new Promise((r) => setTimeout(r, 1200));
     await Pages[page].render(root);
   } catch (e) {
     console.error(e);
-    root.innerHTML = `<div class="empty">Something went wrong: ${UI.esc(e.message)}</div>`;
+    root.innerHTML = `<div class="empty"><strong>This page couldn't load.</strong>${UI.esc(e.message)}<button class="btn btn-small" onclick="location.reload()">Reload</button></div>`;
   }
-  if (animate) {
-    root.classList.remove('page-enter');
-    void root.offsetWidth; // restart the fade-in
-    root.classList.add('page-enter');
-  }
+  clearTimeout(skeleton);
+  if (animate) playEntrance(root);
 }
 
 // Re-render the current page when something outside it (e.g. the timer) changes data.
 window.addEventListener('data-changed', () => route());
-window.addEventListener('hashchange', () => { route(true); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { route(true); window.scrollTo({ top: 0, behavior: 'instant' }); });
 Timer.ready.finally(() => route(true));
 
 // Keep the greeting current, and refresh everything when the date changes (e.g. past midnight).
@@ -48,6 +87,8 @@ setInterval(() => {
   const h = document.querySelector('[data-greeting]');
   if (h && Pages.today.greeting) h.textContent = Pages.today.greeting();
   if (Dates.today() !== lastDay) { lastDay = Dates.today(); route(); }
+  // Today's "Next" line counts down, so redraw it each minute (not while a dialog is open).
+  else if (document.body.dataset.page === 'today' && document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) route();
 }, 60 * 1000);
 
 // If the app is left open past midnight, refresh when the tab is revisited.

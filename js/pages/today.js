@@ -7,6 +7,7 @@ Pages.today = (() => {
   let root;
   let ctx = null;
   let name = ''; // from Settings; cached so the greeting can refresh without waiting
+  let lastPct = null; // last progress shown, so the bar can slide to the new value
 
   function greeting() {
     const h = new Date().getHours();
@@ -14,15 +15,69 @@ Pages.today = (() => {
     return name ? `Good ${part}, ${name}` : `Good ${part}`;
   }
 
-  // Circular progress ring.
-  function ring(pct) {
-    const r = 30, c = 2 * Math.PI * r;
+  const pad = (n) => String(n).padStart(2, '0');
+  const nowHM = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const toMin = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+  const clock = (m) => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
+  const endOf = (b) => toMin(b.startTime) + b.plannedMinutes;
+
+  // The block that matters most right now, among those not ticked off yet:
+  // one happening now, else the next one coming up, else an untimed one, else the latest missed one.
+  function pickNext(blocks, sessionByBlock, now) {
+    const todo = blocks.filter((b) => !sessionByBlock[b.id]);
+    const n = toMin(now);
+    const timed = todo.filter((b) => b.startTime);
+    return timed.find((b) => toMin(b.startTime) <= n && n < endOf(b))
+      || timed.find((b) => toMin(b.startTime) > n)
+      || todo.find((b) => !b.startTime)
+      || timed[timed.length - 1] || null;
+  }
+
+  // One line at the top of Today: what you're doing, or what to do next.
+  function nextLine({ blocks, subj, sessionByBlock, timer }) {
+    if (timer) {
+      const s = subj[timer.subjectId];
+      return { title: `Studying ${s ? s.name : 'now'}`, sub: 'Timer running. Stop it from the bar below when you finish.', colour: s && s.colour };
+    }
+    if (!blocks.length) return { title: 'Nothing planned today', sub: 'Plan a block, or log study as you go.', action: 'add-block' };
+    const now = nowHM();
+    const next = pickNext(blocks, sessionByBlock, now);
+    if (!next) return { title: 'All done for today', sub: 'Every planned block is ticked off. Nice work.', done: true };
+    const s = subj[next.subjectId];
+    const nm = s ? s.name : 'Unknown subject';
+    const base = { block: next, colour: s && s.colour };
+    const dur = `${fmt(next.plannedMinutes)} planned`;
+    if (!next.startTime) return { ...base, title: `Next: ${nm}`, sub: `${dur}, any time today` };
+    const diff = toMin(next.startTime) - toMin(now);
+    if (diff > 0) return { ...base, title: `Next: ${nm} at ${next.startTime}`, sub: `${dur}, starts in ${diff < 60 ? `${diff} min` : fmt(diff)}` };
+    if (toMin(now) < endOf(next)) return { ...base, title: `Now: ${nm}`, sub: `Until ${clock(endOf(next))}, ${dur}` };
+    return { ...base, title: `${nm} was planned for ${next.startTime}`, sub: `${dur}, not ticked off yet` };
+  }
+
+  function nextCard(line, { done, planned, doneBlocks, total, extraTotal }) {
+    const pct = planned ? Math.min(100, Math.round((done / planned) * 100)) : 0;
+    const from = lastPct;
+    lastPct = pct;
+    const changed = from !== null && from !== pct; // slide from the old value instead of jumping
     return `
-      <svg class="ring" viewBox="0 0 72 72" aria-hidden="true">
-        <circle cx="36" cy="36" r="${r}" class="ring-track"/>
-        <circle cx="36" cy="36" r="${r}" class="ring-fill" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(pct, 100) / 100)}"/>
-      </svg>
-      <span class="ring-label">${pct}%</span>`;
+      <section class="card next-card enter ${line.done ? 'all-done' : ''}" style="--c:${esc(line.colour || 'var(--primary)')}">
+        <div class="next-row">
+          <div class="next-text">
+            <h2 class="next-title"><span class="next-dot" aria-hidden="true"></span>${esc(line.title)}</h2>
+            <span class="next-sub">${esc(line.sub)}</span>
+          </div>
+          ${line.block ? `<button class="btn btn-primary next-btn" data-action="start-timer" data-id="${esc(line.block.id)}">${icon('play', 15)} Start timer</button>` : ''}
+          ${line.action === 'add-block' ? `<button class="btn btn-primary next-btn" data-action="add-block">${icon('plus', 16)} Plan block</button>` : ''}
+        </div>
+        ${total || done ? `
+        <div>
+          <div class="meter ${total && doneBlocks === total ? 'full' : ''} ${changed ? 'changed' : ''}" style="--from:${from || 0}%" role="progressbar" aria-label="Studied today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="--p:${pct}%"></span></div>
+          <div class="next-stats">
+            <span><strong>${fmt(done)}</strong> of ${fmt(planned)} studied</span>
+            <span>${total ? `<strong>${doneBlocks}</strong> of ${total} done` : ''}${extraTotal ? `${total ? ', ' : ''}<strong>${fmt(extraTotal)}</strong> extra` : ''}</span>
+          </div>
+        </div>` : ''}
+      </section>`;
   }
 
   async function render(el, highlightId) {
@@ -46,12 +101,11 @@ Pages.today = (() => {
     const done = sessions.reduce((t, s) => t + s.minutes, 0);
     const extraTotal = extras.reduce((t, s) => t + s.minutes, 0);
     const doneBlocks = blocks.filter((b) => sessionByBlock[b.id]).length;
-    const pct = planned ? Math.round((done / planned) * 100) : done ? 100 : 0;
     const hasActiveSubjects = subjects.some((s) => !s.archived);
-    const allDone = blocks.length && doneBlocks === blocks.length;
+    const line = nextLine({ blocks, subj, sessionByBlock, timer });
 
     root.innerHTML = `
-      <div class="page-head">
+      <div class="page-head enter">
         <div>
           <h1><span data-greeting>${esc(greeting())}</span>${name ? '' : `<button class="btn btn-ghost btn-small add-name" data-action="add-name">${icon('plus', 14)} Add your name</button>`}</h1>
           <div class="muted">${esc(Dates.formatLong(date))}</div>
@@ -59,27 +113,18 @@ Pages.today = (() => {
       </div>
 
       ${!hasActiveSubjects ? `
-        <div class="card notice">
+        <div class="card notice enter">
           <strong>Welcome!</strong> Start by adding the subjects you study.
           <div class="actions"><a class="btn btn-primary" href="#settings">Add subjects</a></div>
         </div>` : ''}
 
       <div class="cols today-cols">
       <div class="col-side">
-      <div class="card progress-card">
-        <div class="ring-wrap">${ring(pct)}</div>
-        <div>
-          <div class="big">${fmt(done)} <span class="muted">of ${fmt(planned)}</span></div>
-          <div class="muted small">
-            ${blocks.length ? `${doneBlocks} of ${blocks.length} block${blocks.length === 1 ? '' : 's'} done` : 'No blocks planned'}${extraTotal ? ` · ${fmt(extraTotal)} extra` : ''}
-          </div>
-          ${allDone ? `<div class="cheer">All planned blocks done 🎉</div>` : ''}
-        </div>
-      </div>
+      ${nextCard(line, { done, planned, doneBlocks, total: blocks.length, extraTotal })}
       </div>
       <div class="col-main">
       ${backup ? `
-        <div class="card backup-nudge">
+        <div class="card backup-nudge enter">
           <div class="carry-icon">${icon('download', 18)}</div>
           <div class="carry-text">
             <strong>${backup.last ? `Last backup was ${backup.days} days ago` : 'Back up your study data'}</strong>
@@ -91,7 +136,7 @@ Pages.today = (() => {
           </div>
         </div>` : ''}
       ${missed.length ? `
-        <div class="card carry">
+        <div class="card carry enter">
           <div class="carry-icon">${icon('forward', 18)}</div>
           <div class="carry-text">
             <strong>${missed.length} unfinished block${missed.length === 1 ? '' : 's'} from the past week</strong>
@@ -103,14 +148,14 @@ Pages.today = (() => {
           </div>
         </div>` : ''}
 
-      <div class="section-head">
+      <div class="section-head enter">
         <h2>Planned</h2>
         <button class="btn btn-small" data-action="add-block">${icon('plus', 16)} Plan block</button>
       </div>
       ${blocks.length ? `<ul class="list">${blocks.map((b) => blockItem(b, subj[b.subjectId], sessionByBlock[b.id], b.id === highlightId, timer)).join('')}</ul>`
-        : `<button class="empty empty-action" data-action="add-block">Nothing planned for today. <span>Plan a block</span></button>`}
+        : `<button class="empty empty-action enter" data-action="add-block"><span class="empty-icon">${icon('plan', 20)}</span>Nothing planned for today.<span>Plan a block</span></button>`}
 
-      <div class="section-head">
+      <div class="section-head enter">
         <h2>Extra work</h2>
         <div class="actions">
           ${timer ? '' : `<button class="btn btn-small" data-action="extra-timer">${icon('timer', 16)} Timer</button>`}
@@ -118,7 +163,7 @@ Pages.today = (() => {
         </div>
       </div>
       ${extras.length ? `<ul class="list">${extras.map((s) => extraItem(s, subj[s.subjectId], s.id === highlightId)).join('')}</ul>`
-        : `<div class="empty">Studied something unplanned? Log it as extra work.</div>`}
+        : `<div class="empty enter"><span class="empty-icon">${icon('timer', 20)}</span>Studied something unplanned? Log it here, or start a timer.</div>`}
       </div>
       </div>
     `;
@@ -131,10 +176,13 @@ Pages.today = (() => {
   function blockItem(b, s, session, highlight, timer) {
     const timing = timer && timer.blockId === b.id;
     const name = s ? s.name : 'Unknown subject';
-    const meta = [b.startTime, `${fmt(b.plannedMinutes)} planned`].filter(Boolean).join(' · ');
+    const meta = `${fmt(b.plannedMinutes)} planned`;
     const note = session && session.note ? session.note : b.note;
+    // Just ticked off: play the reward once (pop, ring, strike-through) instead of the plain flash.
+    const fx = highlight ? (session ? 'celebrate' : 'flash') : '';
     return `
-      <li class="item ${session ? 'done' : ''} ${highlight ? 'flash' : ''}" style="--c:${esc(s ? s.colour : '#9ca3af')}">
+      <li class="item enter ${session ? 'done' : ''} ${fx}" style="--c:${esc(s ? s.colour : '#9ca3af')}">
+        <span class="item-time ${b.startTime ? '' : 'none'}">${b.startTime || 'Any time'}</span>
         ${UI.check(b.id, !!session, `${name} done`)}
         <button class="item-body" data-action="edit-block" data-id="${esc(b.id)}" aria-label="Edit ${esc(name)} block">
           <span class="item-title">${subjectLabel(s)}</span>
@@ -149,7 +197,7 @@ Pages.today = (() => {
 
   function extraItem(s, subject, highlight) {
     return `
-      <li class="item ${highlight ? 'flash' : ''}" style="--c:${esc(subject ? subject.colour : '#9ca3af')}">
+      <li class="item enter ${highlight ? 'flash' : ''}" style="--c:${esc(subject ? subject.colour : '#9ca3af')}">
         <span class="item-dot"></span>
         <button class="item-body" data-action="edit-session" data-id="${esc(s.id)}" aria-label="Edit session">
           <span class="item-title">${subjectLabel(subject)}</span>

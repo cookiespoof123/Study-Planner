@@ -55,14 +55,14 @@ Pages.summary = (() => {
     const studyDays = new Set(sessions.filter((s) => s.minutes > 0).map((s) => s.date)).size;
 
     root.innerHTML = `
-      <div class="page-head">
+      <div class="page-head enter">
         <div>
           <h1>Summary</h1>
           <div class="muted">${esc(rangeLabel(from, to))}</div>
         </div>
       </div>
 
-      <div class="filters">
+      <div class="filters enter">
         <div class="segmented" role="tablist" aria-label="Date range">
           ${PRESETS.map(([k, label]) => `<button role="tab" aria-selected="${range.kind === k}" class="${range.kind === k ? 'active' : ''}" data-range="${k}">${label}</button>`).join('')}
         </div>
@@ -82,7 +82,7 @@ Pages.summary = (() => {
       </div>
 
       <div class="cols summary-cols">
-      <section class="card">
+      <section class="card enter">
         <div class="card-head">
           <h2>By subject</h2>
           <div class="legend"><span><i class="lg-done"></i>Done</span><span><i class="lg-plan"></i>Planned</span></div>
@@ -91,7 +91,7 @@ Pages.summary = (() => {
       </section>
 
       ${days.length > 1 && days.length <= 62 ? `
-      <section class="card">
+      <section class="card enter">
         <div class="card-head">
           <h2>Day by day</h2>
           <div class="legend"><span><i class="lg-done neutral"></i>Done</span><span><i class="lg-plan neutral"></i>Planned</span></div>
@@ -100,7 +100,7 @@ Pages.summary = (() => {
       </section>` : ''}
       </div>
 
-      <section class="card">
+      <section class="card enter">
         <div class="card-head">
           <h2>Activity</h2>
           ${streaks(allSessions, today)}
@@ -111,7 +111,7 @@ Pages.summary = (() => {
   }
 
   function stat(label, value, sub, hero = false) {
-    return `<div class="stat ${hero ? 'hero' : ''}"><span class="stat-label">${esc(label)}</span><span class="stat-value">${esc(value)}</span><span class="stat-sub">${esc(sub)}</span></div>`;
+    return `<div class="stat enter ${hero ? 'hero' : ''}"><span class="stat-label">${esc(label)}</span><span class="stat-value">${esc(value)}</span><span class="stat-sub">${esc(sub)}</span></div>`;
   }
 
   // ---------- per-subject bars: solid = done, light track = planned ----------
@@ -122,7 +122,7 @@ Pages.summary = (() => {
       planned: blocks.filter((b) => b.subjectId === s.id).reduce((t, b) => t + b.plannedMinutes, 0),
     })).filter((r) => r.done || r.planned).sort((a, b) => b.done - a.done || b.planned - a.planned);
 
-    if (!rows.length) return `<div class="empty">No study planned or logged in this period.</div>`;
+    if (!rows.length) return `<div class="empty"><span class="empty-icon">${icon('summary', 20)}</span>No study planned or logged in this period. Tick off a block or log extra work and it shows up here.</div>`;
     const max = Math.max(...rows.map((r) => Math.max(r.done, r.planned)));
     return `<ul class="sbars">${rows.map(({ s, done, planned }) => {
       const share = total ? Math.round((done / total) * 100) : 0;

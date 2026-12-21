@@ -40,7 +40,7 @@ Pages.plan = (() => {
     const pct = planned ? Math.round((done / planned) * 100) : 0;
 
     root.innerHTML = `
-      <div class="page-head">
+      <div class="page-head enter">
         <div>
           <h1>Plan</h1>
           <div class="muted">${esc(rangeLabel(weekStart))}${isThisWeek ? ' · this week' : ''}</div>
@@ -52,14 +52,18 @@ Pages.plan = (() => {
         </div>
       </div>
 
-      ${!subjects.some((s) => !s.archived) ? `<div class="card notice">Add your subjects in <a href="#settings">Settings</a> to start planning.</div>` : ''}
+      <nav class="day-jump" aria-label="Jump to a day">
+        ${days.map((d) => dayChip(d, today)).join('')}
+      </nav>
+
+      ${!subjects.some((s) => !s.archived) ? `<div class="card notice enter">Add your subjects in <a href="#settings">Settings</a> to start planning.</div>` : ''}
 
       ${weekCard(planned, done, doneCount, pct)}
 
       <div class="week">
         ${days.map((d) => dayColumn(d, today, highlightId)).join('')}
       </div>
-      <p class="muted tip">Click a block to edit or move it${matchMedia('(hover: hover)').matches ? ', or drag it to another day' : ''}.</p>
+      <p class="muted tip enter">Click a block to edit or move it${matchMedia('(hover: hover)').matches ? ', or drag it to another day' : ''}.</p>
     `;
   }
 
@@ -72,7 +76,7 @@ Pages.plan = (() => {
     })).filter((r) => r.planned || r.done).sort((a, b) => b.planned - a.planned || b.done - a.done);
 
     if (!rows.length) {
-      return `<div class="card week-card empty-week">
+      return `<div class="card week-card empty-week enter">
         <div><strong>Nothing planned this week</strong><div class="muted small">Add blocks to the days below, or copy a day from another week.</div></div>
       </div>`;
     }
@@ -81,7 +85,7 @@ Pages.plan = (() => {
         <span style="width:${Math.min(100, (d / p) * 100)}%"></span>
       </span>`).join('');
     return `
-      <div class="card week-card">
+      <div class="card week-card enter">
         <div class="wk-top">
           <div>
             <div class="big">${fmt(done)} <span class="muted">of ${fmt(planned)}</span></div>
@@ -94,6 +98,15 @@ Pages.plan = (() => {
           <li style="--c:${esc(s.colour)}"><i></i>${esc(s.name)} <span class="muted">${fmt(d)}${p ? ` / ${fmt(p)}` : ' extra'}</span></li>`).join('')}
         </ul>
       </div>`;
+  }
+
+  // Phone-only row of days: tap one to jump to it. A dot shows planned work, green when all done.
+  function dayChip(date, today) {
+    const blocks = ctx.blocks.filter((b) => b.date === date);
+    const allDone = blocks.length && blocks.every((b) => ctx.sessionByBlock[b.id]);
+    const cls = [date === today ? 'is-today' : '', blocks.length ? 'has' : '', allDone ? 'complete' : ''].join(' ');
+    return `<button class="day-chip ${cls}" data-action="jump" data-date="${date}" aria-label="${esc(Dates.formatLong(date))}">
+      <span>${esc(Dates.format(date, { weekday: 'short' }))}</span><b>${Dates.fromKey(date).getDate()}</b><i aria-hidden="true"></i></button>`;
   }
 
   function dayColumn(date, today, highlightId) {
@@ -110,7 +123,7 @@ Pages.plan = (() => {
       ? `<div class="day-progress" aria-hidden="true"><span style="width:${Math.min(100, (done / planned) * 100)}%"></span></div>` : '';
 
     return `
-      <section class="day ${cls}" data-date="${date}" aria-label="${esc(Dates.formatLong(date))}">
+      <section class="day enter ${cls}" data-date="${date}" aria-label="${esc(Dates.formatLong(date))}">
         <header class="day-head">
           <div class="day-name">
             <span class="dow">${esc(Dates.format(date, { weekday: 'short' }))}</span>
@@ -140,7 +153,7 @@ Pages.plan = (() => {
     const missed = !session && date < today;
     const meta = [b.startTime, session ? `${fmt(session.minutes)}/${fmt(b.plannedMinutes)}` : fmt(b.plannedMinutes)].filter(Boolean).join(' · ');
     return `
-      <div class="pblock ${session ? 'done' : ''} ${missed ? 'missed' : ''} ${highlight ? 'flash' : ''}" style="--c:${esc(s ? s.colour : '#9ca3af')}"
+      <div class="pblock ${session ? 'done' : ''} ${missed ? 'missed' : ''} ${highlight ? (session ? 'celebrate' : 'flash') : ''}" style="--c:${esc(s ? s.colour : '#9ca3af')}"
            data-id="${esc(b.id)}" draggable="true">
         ${UI.check(b.id, !!session, `${name} done`, date > today)}
         <button class="pblock-body" data-action="edit" data-id="${esc(b.id)}" aria-label="Edit ${esc(name)} block">
@@ -161,6 +174,11 @@ Pages.plan = (() => {
       case 'prev': weekStart = Dates.addDays(weekStart, -7); return refresh();
       case 'next': weekStart = Dates.addDays(weekStart, 7); return refresh();
       case 'this-week': weekStart = Dates.weekStart(Dates.today()); return refresh();
+      case 'jump': {
+        const day = root.querySelector(`.day[data-date="${date}"]`);
+        if (day) day.scrollIntoView({ block: 'start' });
+        return;
+      }
       case 'add': return Actions.editBlock(ctx.subjects, { date }, refresh);
       case 'edit': return Actions.editBlock(ctx.subjects, ctx.blocks.find((b) => b.id === id), refresh);
       case 'copy': {
