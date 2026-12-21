@@ -858,7 +858,10 @@ fieldset.field legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
    bounces when the day is done. Sleepy breathing is the one quiet loop.
    ===================================================================== */
 .progress-text { flex: 1; }
-.mascot { width: 60px; height: 60px; flex: none; margin-left: auto; }
+.today-head { flex-wrap: nowrap; align-items: flex-end; }
+.today-head > div:first-child { min-width: 0; }
+.mascot { width: 88px; height: 88px; flex: none; margin: -12px -4px -10px auto; }
+@media (min-width: 760px) { .mascot { width: 112px; height: 112px; margin: -20px 0 -12px auto; } }
 .mascot svg { width: 100%; height: 100%; overflow: visible; display: block; }
 .mascot-body { transform-origin: 50% 100%; transform-box: fill-box; }
 .mascot-z { font: 600 13px var(--font); fill: var(--muted); animation: mascot-z 2.6s ease-in-out infinite; }
@@ -873,10 +876,4 @@ fieldset.field legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 @keyframes mascot-z { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
 @media (prefers-reduced-motion: reduce) {
   .mascot-body, .mascot-z, .mascot-sparkles, .mascot { animation: none !important; }
-}
-/* wide screens: the side column is narrow, so Pip sits in the card's top corner */
-@media (min-width: 1000px) {
-  .today-cols .next-card { position: relative; }
-  .today-cols .next-card:has(.mascot) .next-text { padding-right: 60px; }
-  .today-cols .mascot { position: absolute; top: 14px; right: 14px; width: 56px; height: 56px; margin: 0; }
 }

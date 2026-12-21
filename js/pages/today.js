@@ -70,7 +70,7 @@ Pages.today = (() => {
       </div>`;
   }
 
-  function nextCard(line, { done, planned, doneBlocks, total, extraTotal, mascot, cheer }) {
+  function nextCard(line, { done, planned, doneBlocks, total, extraTotal }) {
     const pct = planned ? Math.round((done / planned) * 100) : done ? 100 : 0;
     const from = lastPct;
     lastPct = pct;
@@ -91,7 +91,6 @@ Pages.today = (() => {
             <div class="big">${fmt(done)} <span class="muted">of ${fmt(planned)}</span></div>
             <div class="muted small">${total ? `${doneBlocks} of ${total} block${total === 1 ? '' : 's'} done` : 'No blocks planned'}${extraTotal ? `, ${fmt(extraTotal)} extra` : ''}</div>
           </div>
-          ${mascot !== 'off' ? Mascot.render(mascot, Mascot.moodFor(pct, total && doneBlocks === total), { hop: cheer }) : ''}
         </div>` : ''}
       </section>`;
   }
@@ -120,13 +119,20 @@ Pages.today = (() => {
     const doneBlocks = blocks.filter((b) => sessionByBlock[b.id]).length;
     const hasActiveSubjects = subjects.some((s) => !s.archived);
     const line = nextLine({ blocks, subj, sessionByBlock, timer });
+    // Study buddy: its mood follows the same percentage as the ring; it hops right after a tick.
+    const buddy = Mascot.CHARACTERS[mascot] ? mascot : mascot === 'off' ? null : 'pip';
+    const pct = planned ? Math.round((done / planned) * 100) : done ? 100 : 0;
+    const buddyHtml = buddy && hasActiveSubjects
+      ? Mascot.render(buddy, Mascot.moodFor(pct, blocks.length && doneBlocks === blocks.length), { hop: !!(highlightId && sessionByBlock[highlightId]) })
+      : '';
 
     root.innerHTML = `
-      <div class="page-head enter">
+      <div class="page-head today-head enter">
         <div>
           <h1><span data-greeting>${esc(greeting())}</span>${name ? '' : `<button class="btn btn-ghost btn-small add-name" data-action="add-name">${icon('plus', 14)} Add your name</button>`}</h1>
           <div class="muted">${esc(Dates.formatLong(date))}</div>
         </div>
+        ${buddyHtml}
       </div>
 
       ${!hasActiveSubjects ? `
@@ -137,7 +143,7 @@ Pages.today = (() => {
 
       <div class="cols today-cols">
       <div class="col-side">
-      ${nextCard(line, { done, planned, doneBlocks, total: blocks.length, extraTotal, mascot: Mascot.CHARACTERS[mascot] ? mascot : (mascot === 'off' ? 'off' : 'pip'), cheer: !!(highlightId && sessionByBlock[highlightId]) })}
+      ${nextCard(line, { done, planned, doneBlocks, total: blocks.length, extraTotal })}
       </div>
       <div class="col-main">
       ${backup ? `

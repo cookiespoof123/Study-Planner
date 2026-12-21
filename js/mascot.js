@@ -2,8 +2,11 @@
    swapping one never touches the rest of the app. A character is a few simple shapes
    (circles, rounded rectangles…) drawn onto a small pixel grid, plus where its face goes. */
 const Mascot = (() => {
-  const W = 26;            // grid size in pixels
-  const P = 4;             // size of one pixel in the SVG
+  const W = 26;            // characters are designed on a 26×26 grid…
+  const R = 34;            // …and drawn on a slightly finer 34×34 pixel grid (raise for smoother, lower for chunkier)
+  const K = R / W;
+  const SIZE = R * 3;      // SVG units across (whole units per pixel, so no seams)
+  const P = SIZE / R;      // size of one drawn pixel
   const INK = '#1c1f27';   // eyes and mouth
 
   // ---------- shapes (tested at each pixel's centre) ----------
@@ -45,28 +48,30 @@ const Mascot = (() => {
     if (cache[id]) return cache[id];
     const c = CHARACTERS[id];
     const g = [];
-    for (let y = 0; y < W; y++) {
+    for (let y = 0; y < R; y++) {
       g[y] = [];
-      for (let x = 0; x < W; x++) {
+      for (let x = 0; x < R; x++) {
         let k = null;
-        c.shapes.forEach((s) => { if (s.t(x + 0.5, y + 0.5)) k = s.k; });
+        c.shapes.forEach((s) => { if (s.t((x + 0.5) / K, (y + 0.5) / K)) k = s.k; });
         g[y][x] = k;
       }
     }
     const filled = (x, y) => g[y] && g[y][x];
     const out = g.map((r) => r.slice());
-    for (let y = 0; y < W; y++) {
-      for (let x = 0; x < W; x++) {
+    for (let y = 0; y < R; y++) {
+      for (let x = 0; x < R; x++) {
         if (g[y][x] !== 'b') continue;
         if (!filled(x - 1, y) || !filled(x + 1, y) || !filled(x, y - 1) || !filled(x, y + 1)) out[y][x] = 'o';
-        else if (!filled(x, y + 2) || !filled(x, y + 3)) out[y][x] = 's';
+        else if (!filled(x, y + 3) || !filled(x, y + 4)) out[y][x] = 's';
         else if (!filled(x - 1, y - 2) || (!filled(x - 2, y - 1) && !filled(x, y - 2))) out[y][x] = 'l';
       }
     }
     return (cache[id] = out);
   }
 
-  const px = (x, y, f, w = 1, h = 1) => `<rect x="${x * P}" y="${y * P}" width="${w * P}" height="${h * P}" rx="0.7" fill="${f}"/>`;
+  // A drawn pixel (fine grid), and a face pixel placed in design units then snapped to the fine grid.
+  const dot = (x, y, f, w = 1, h = 1) => `<rect x="${(x * P).toFixed(2)}" y="${(y * P).toFixed(2)}" width="${(w * P).toFixed(2)}" height="${(h * P).toFixed(2)}" rx="0.5" fill="${f}"/>`;
+  const px = (x, y, f, w = 1, h = 1) => dot(Math.round(x * K), Math.round(y * K), f, Math.max(1, Math.round(w * K)), Math.max(1, Math.round(h * K)));
 
   function face(c, mood) {
     const y = c.ey;
@@ -93,14 +98,14 @@ const Mascot = (() => {
     const c = CHARACTERS[id];
     if (!c) return '';
     let body = '';
-    grid(id).forEach((row, y) => row.forEach((k, x) => { if (k) body += px(x, y, c.pal[k]); }));
+    grid(id).forEach((row, y) => row.forEach((k, x) => { if (k) body += dot(x, y, c.pal[k]); }));
     body += face(c, mood);
     let extra = '';
-    if (mood === 'sleepy') extra = `<text class="mascot-z" x="${W * P - 2}" y="14">z</text>`;
+    if (mood === 'sleepy') extra = `<text class="mascot-z" x="${SIZE - 2}" y="14">z</text>`;
     if (mood === 'happy') extra = `<g class="mascot-sparkles">${px(0, 3, c.pal.a)}${px(25, 5, c.pal.a)}${px(-1, 10, c.pal.l)}${px(26, 13, c.pal.l)}</g>`;
     return `
       <div class="mascot mood-${mood} ${hop ? 'hop' : ''}" role="img" aria-label="${c.name} is ${MOOD_LABEL[mood]}" title="${c.name}">
-        <svg viewBox="-8 -8 ${W * P + 16} ${W * P + 16}" shape-rendering="crispEdges" aria-hidden="true">
+        <svg viewBox="-8 -8 ${SIZE + 16} ${SIZE + 16}" shape-rendering="crispEdges" aria-hidden="true">
           <g class="mascot-body">${body}</g>${extra}
         </svg>
       </div>`;
