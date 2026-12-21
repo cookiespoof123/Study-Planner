@@ -175,7 +175,7 @@ a { color: var(--primary); }
   animation-delay: calc(var(--i, 0) * var(--stagger));
 }
 /* Progress fills grow from empty when a page opens. */
-#app.is-entering :is(.meter > span, .wk-seg > span, .sbar-plan, .sbar-done, .day-progress > span) {
+#app.is-entering :is(.wk-seg > span, .sbar-plan, .sbar-done, .day-progress > span) {
   transform-origin: left center;
   animation: grow-x var(--dur-slow) var(--spring-smooth) both;
   animation-delay: calc(120ms + var(--i, 0) * var(--stagger));
@@ -378,15 +378,20 @@ a { color: var(--primary); }
 .next-btn { min-height: 44px; }
 .next-card.all-done .next-dot { background: var(--ok-text); box-shadow: 0 0 0 4px var(--ok-bg); }
 
-/* progress bar: fills smoothly whenever it changes */
-.meter { height: 8px; border-radius: var(--pill); background: var(--surface-2); overflow: hidden; }
-.meter > span {
-  display: block; height: 100%; width: var(--p, 0%); border-radius: inherit; background: var(--primary);
-  transition: width var(--dur-slow) var(--spring-smooth);
-}
-.meter.full > span { background: var(--ok-text); }
-.next-stats { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--s1) var(--s4); margin-top: var(--s2); font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
-.next-stats strong { color: var(--text); font-weight: 650; }
+/* percentage ring: fills from empty when Today opens, slides when you tick something off */
+.progress-row { display: flex; align-items: center; gap: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.progress-text { min-width: 0; }
+.ring-wrap { position: relative; width: 72px; height: 72px; flex: none; }
+.ring { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 7; }
+.ring-track { stroke: var(--surface-2); }
+.ring-fill { stroke: var(--primary); stroke-linecap: round; animation: ring-slide var(--dur-slow) var(--spring-smooth); }
+.ring-wrap.full .ring-fill { stroke: var(--ok-text); }
+.ring-label { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+@keyframes ring-slide { from { stroke-dashoffset: var(--from); } }
+@keyframes ring-fill { from { stroke-dashoffset: 188.5; } }
+#app.is-entering .ring-fill { animation: ring-fill var(--dur-slow) var(--spring-smooth) 150ms both; }
+#app.is-entering .ring-label { animation: pop var(--dur-bouncy) var(--spring-bouncy) 250ms both; }
 .cheer { font-size: var(--text-sm); font-weight: 600; color: var(--ok-text); }
 
 /* =====================================================================
@@ -846,6 +851,3 @@ fieldset.field legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
   .segmented button { min-height: 40px; }
 }
 
-/* the bar slides from its old value when you tick something off */
-.meter.changed > span { animation: fill-from var(--dur-slow) var(--spring-smooth); }
-@keyframes fill-from { from { width: var(--from); } }

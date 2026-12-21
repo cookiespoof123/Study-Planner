@@ -54,11 +54,26 @@ Pages.today = (() => {
     return { ...base, title: `${nm} was planned for ${next.startTime}`, sub: `${dur}, not ticked off yet` };
   }
 
+  // Percentage ring. It fills from empty when the page opens, and slides from the
+  // previous value when you tick something off.
+  function ring(pct, from, full) {
+    const r = 30, c = 2 * Math.PI * r;
+    const off = (p) => c * (1 - Math.min(p, 100) / 100);
+    const start = from === null ? c : off(from);
+    return `
+      <div class="ring-wrap ${full ? 'full' : ''}" role="progressbar" aria-label="Studied today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(pct, 100)}">
+        <svg class="ring" viewBox="0 0 72 72" aria-hidden="true">
+          <circle cx="36" cy="36" r="${r}" class="ring-track"/>
+          <circle cx="36" cy="36" r="${r}" class="ring-fill" stroke-dasharray="${c}" style="stroke-dashoffset:${off(pct)};--from:${start}"/>
+        </svg>
+        <span class="ring-label">${pct}%</span>
+      </div>`;
+  }
+
   function nextCard(line, { done, planned, doneBlocks, total, extraTotal }) {
-    const pct = planned ? Math.min(100, Math.round((done / planned) * 100)) : 0;
+    const pct = planned ? Math.round((done / planned) * 100) : done ? 100 : 0;
     const from = lastPct;
     lastPct = pct;
-    const changed = from !== null && from !== pct; // slide from the old value instead of jumping
     return `
       <section class="card next-card enter ${line.done ? 'all-done' : ''}" style="--c:${esc(line.colour || 'var(--primary)')}">
         <div class="next-row">
@@ -70,11 +85,11 @@ Pages.today = (() => {
           ${line.action === 'add-block' ? `<button class="btn btn-primary next-btn" data-action="add-block">${icon('plus', 16)} Plan block</button>` : ''}
         </div>
         ${total || done ? `
-        <div>
-          <div class="meter ${total && doneBlocks === total ? 'full' : ''} ${changed ? 'changed' : ''}" style="--from:${from || 0}%" role="progressbar" aria-label="Studied today" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="--p:${pct}%"></span></div>
-          <div class="next-stats">
-            <span><strong>${fmt(done)}</strong> of ${fmt(planned)} studied</span>
-            <span>${total ? `<strong>${doneBlocks}</strong> of ${total} done` : ''}${extraTotal ? `${total ? ', ' : ''}<strong>${fmt(extraTotal)}</strong> extra` : ''}</span>
+        <div class="progress-row">
+          ${ring(pct, from, total && doneBlocks === total)}
+          <div class="progress-text">
+            <div class="big">${fmt(done)} <span class="muted">of ${fmt(planned)}</span></div>
+            <div class="muted small">${total ? `${doneBlocks} of ${total} block${total === 1 ? '' : 's'} done` : 'No blocks planned'}${extraTotal ? `, ${fmt(extraTotal)} extra` : ''}</div>
           </div>
         </div>` : ''}
       </section>`;
