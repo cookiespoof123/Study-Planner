@@ -122,7 +122,7 @@ Pages.today = (() => {
     // Study buddy: its mood follows the same percentage as the ring; it hops right after a tick.
     const buddy = Mascot.CHARACTERS[mascot] ? mascot : mascot === 'off' ? null : 'pip';
     const pct = planned ? Math.round((done / planned) * 100) : done ? 100 : 0;
-    const buddyHtml = buddy && hasActiveSubjects
+    const buddyHtml = buddy
       ? Mascot.render(buddy, Mascot.moodFor(pct, blocks.length && doneBlocks === blocks.length), { hop: !!(highlightId && sessionByBlock[highlightId]) })
       : '';
 
