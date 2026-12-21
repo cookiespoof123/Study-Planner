@@ -17,9 +17,12 @@ Pages.settings = (() => {
     subjects = await Storage.getSubjects();
     const active = subjects.filter((s) => !s.archived);
     const archived = subjects.filter((s) => s.archived);
-    const [name, snapshots, persistence, lastBackup] = await Promise.all([
+    const [name, snapshots, persistence, lastBackup, mascot] = await Promise.all([
       Storage.getSetting('name', ''), Storage.getSnapshots(), Storage.getPersistence(), Storage.getLastBackup(),
+      Storage.getSetting('mascot', 'pip'),
     ]);
+    // Mascot choices: every character in js/mascot.js, plus Off.
+    const mascotChoices = [...Object.entries(Mascot.CHARACTERS).map(([id, c]) => [id, c.name]), ['off', 'Off']];
     const saving = Storage.getStatus();
     const theme = Storage.getTheme();
     const backupFresh = !!lastBackup && Date.now() - new Date(lastBackup).getTime() < 14 * 86400000;
@@ -66,6 +69,12 @@ Pages.settings = (() => {
             <button type="button" role="radio" aria-checked="${theme === k}" class="${theme === k ? 'active' : ''}" data-action="theme" data-theme="${k}">${label}</button>`).join('')}
         </div>
         <p class="muted small" style="margin:0">Auto follows your device's light or dark setting. Saved on this device only.</p>
+        <span class="field-label" style="margin:8px 0 0">Study buddy</span>
+        <div class="segmented" role="radiogroup" aria-label="Study buddy">
+          ${mascotChoices.map(([k, label]) => `
+            <button type="button" role="radio" aria-checked="${mascot === k}" class="${mascot === k ? 'active' : ''}" data-action="mascot" data-mascot="${k}">${esc(label)}</button>`).join('')}
+        </div>
+        <p class="muted small" style="margin:0">Sits next to your ring on Today and reacts as your day fills up.</p>
       </div>
 
       <div class="section-head enter"><h2>Your data</h2></div>
@@ -177,6 +186,14 @@ Pages.settings = (() => {
         Storage.setTheme(btn.dataset.theme);
         App.applyTheme();
         root.querySelectorAll('[data-action="theme"]').forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-checked', on);
+        });
+        return;
+      case 'mascot':
+        await Storage.setSetting('mascot', btn.dataset.mascot);
+        root.querySelectorAll('[data-action="mascot"]').forEach((b) => {
           const on = b === btn;
           b.classList.toggle('active', on);
           b.setAttribute('aria-checked', on);

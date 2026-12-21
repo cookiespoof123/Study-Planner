@@ -70,7 +70,7 @@ Pages.today = (() => {
       </div>`;
   }
 
-  function nextCard(line, { done, planned, doneBlocks, total, extraTotal }) {
+  function nextCard(line, { done, planned, doneBlocks, total, extraTotal, mascot, cheer }) {
     const pct = planned ? Math.round((done / planned) * 100) : done ? 100 : 0;
     const from = lastPct;
     lastPct = pct;
@@ -91,6 +91,7 @@ Pages.today = (() => {
             <div class="big">${fmt(done)} <span class="muted">of ${fmt(planned)}</span></div>
             <div class="muted small">${total ? `${doneBlocks} of ${total} block${total === 1 ? '' : 's'} done` : 'No blocks planned'}${extraTotal ? `, ${fmt(extraTotal)} extra` : ''}</div>
           </div>
+          ${mascot !== 'off' ? Mascot.render(mascot, Mascot.moodFor(pct, total && doneBlocks === total), { hop: cheer }) : ''}
         </div>` : ''}
       </section>`;
   }
@@ -105,6 +106,7 @@ Pages.today = (() => {
     ]);
     const missed = await Actions.missedBlocks();
     name = await Storage.getSetting('name', '');
+    const mascot = await Storage.getSetting('mascot', 'pip'); // 'off' hides it
     const backup = await Actions.backupDue();
     const timer = Timer.current();
     const subj = Object.fromEntries(subjects.map((s) => [s.id, s]));
@@ -135,7 +137,7 @@ Pages.today = (() => {
 
       <div class="cols today-cols">
       <div class="col-side">
-      ${nextCard(line, { done, planned, doneBlocks, total: blocks.length, extraTotal })}
+      ${nextCard(line, { done, planned, doneBlocks, total: blocks.length, extraTotal, mascot: Mascot.CHARACTERS[mascot] ? mascot : (mascot === 'off' ? 'off' : 'pip'), cheer: !!(highlightId && sessionByBlock[highlightId]) })}
       </div>
       <div class="col-main">
       ${backup ? `
