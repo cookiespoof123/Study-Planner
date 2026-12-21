@@ -112,12 +112,52 @@ const Mascot = (() => {
     if (mood === 'sleepy') extra = `<text class="mascot-z" x="${SIZE - 2}" y="14">z</text>`;
     if (mood === 'happy') extra = `<g class="mascot-sparkles">${px(0, 3, c.pal.a)}${px(25, 5, c.pal.a)}${px(-1, 10, c.pal.l)}${px(26, 13, c.pal.l)}</g>`;
     return `
-      <div class="mascot mood-${mood} ${hop ? 'hop' : ''}" role="img" aria-label="${c.name} is ${MOOD_LABEL[mood]}" title="${c.name}">
+      <button type="button" class="mascot mood-${mood} ${hop ? 'hop' : ''}" data-action="poke-mascot" data-mood="${mood}"
+        aria-label="${c.name} is ${MOOD_LABEL[mood]}. Tap to say hi.">
         <svg viewBox="-8 -8 ${SIZE + 16} ${SIZE + 16}" shape-rendering="crispEdges" aria-hidden="true">
           <g class="mascot-body">${body}</g>${extra}
         </svg>
-      </div>`;
+        <span class="mascot-bubble" aria-live="polite"></span>
+      </button>`;
   }
 
-  return { CHARACTERS, moodFor, render };
+  // ---------- tap reactions ----------
+  // Short lines that fit the moment. Add more freely: one is picked at random, never twice in a row.
+  const LINES = {
+    sleepy: ["Let's go!", 'Ready when you are', 'Just one block?', '*yawn*', 'Five more minutes…'],
+    waking: ["Nice start!", 'Keep it rolling', "You've got this", 'Warming up!', 'Hi!'],
+    focused: ['In the zone!', 'Over halfway!', 'Keep going!', 'Almost there', 'Focus mode'],
+    happy: ['Nice work today!', 'All done!', 'You did it!', 'Proud of you', 'Rest up!'],
+  };
+  const REACTIONS = ['squish', 'wiggle', 'jump'];
+  let lastLine = '';
+  let lastReaction = '';
+  let bubbleTimer = 0;
+  const pick = (list, last) => {
+    const options = list.filter((x) => x !== last);
+    return options[Math.floor(Math.random() * options.length)];
+  };
+
+  // Called when you tap or click the mascot: one small reaction and a speech bubble.
+  function poke(el) {
+    const body = el.querySelector('.mascot-body');
+    REACTIONS.forEach((r) => el.classList.remove(r));
+    el.classList.remove('hop');
+    void body.getBoundingClientRect(); // restart the animation if tapped again quickly
+    lastReaction = pick(REACTIONS, lastReaction);
+    el.classList.add(lastReaction);
+
+    const bubble = el.querySelector('.mascot-bubble');
+    {
+      lastLine = pick(LINES[el.dataset.mood] || LINES.waking, lastLine);
+      bubble.textContent = lastLine;
+      bubble.classList.remove('show');
+      void bubble.offsetWidth;
+      bubble.classList.add('show');
+      clearTimeout(bubbleTimer);
+      bubbleTimer = setTimeout(() => bubble.classList.remove('show'), 1800);
+    }
+  }
+
+  return { CHARACTERS, moodFor, render, poke };
 })();

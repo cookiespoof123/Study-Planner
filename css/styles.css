@@ -874,6 +874,25 @@ fieldset.field legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
 @keyframes mascot-bounce { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-9px); } }
 @keyframes mascot-hop { 0%, 100% { transform: translateY(0) scaleY(1); } 20% { transform: translateY(0) scaleY(0.9); } 55% { transform: translateY(-10px) scaleY(1.04); } }
 @keyframes mascot-z { 0% { opacity: 0; transform: translate(0, 4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translate(6px, -8px); } }
+/* tapping Pip: he is a button, so reset button looks and add a focus ring */
+.mascot { position: relative; padding: 0; border: 0; background: none; cursor: pointer; border-radius: var(--radius-sm); -webkit-tap-highlight-color: transparent; }
+.mascot:focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
+.mascot.squish .mascot-body { animation: mascot-squish 420ms var(--spring-bouncy); }
+.mascot.wiggle .mascot-body { animation: mascot-wiggle 480ms var(--ease-out); }
+.mascot.jump .mascot-body { animation: mascot-hop 520ms var(--spring-bouncy); }
+@keyframes mascot-squish { 0%, 100% { transform: scale(1, 1); } 30% { transform: scale(1.12, 0.84); } 60% { transform: scale(0.95, 1.06); } }
+@keyframes mascot-wiggle { 0%, 100% { transform: rotate(0); } 20% { transform: rotate(-7deg); } 45% { transform: rotate(6deg); } 70% { transform: rotate(-3deg); } }
+/* speech bubble: sits to the left of Pip so it never runs off the screen edge */
+.mascot-bubble {
+  position: absolute; right: 88%; top: 2px; z-index: 5;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow); border-radius: 14px 14px 4px 14px;
+  padding: 6px 11px; font: 600 var(--text-xs)/1.3 var(--font); white-space: nowrap;
+  opacity: 0; transform: translateY(4px) scale(0.9); transform-origin: right bottom; pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.mascot-bubble.show { opacity: 1; transform: none; transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-bouncy) var(--spring-bouncy); }
 @media (prefers-reduced-motion: reduce) {
   .mascot-body, .mascot-z, .mascot-sparkles, .mascot { animation: none !important; }
+  .mascot-bubble, .mascot-bubble.show { transition: opacity var(--dur-fast) linear; transform: none; }
 }

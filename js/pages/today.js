@@ -262,6 +262,7 @@ Pages.today = (() => {
     if (!btn) return;
     const id = btn.dataset.id;
     switch (btn.dataset.action) {
+      case 'poke-mascot': return Mascot.poke(btn);
       case 'add-block': return Actions.editBlock(ctx.subjects, { date: ctx.date }, refresh);
       case 'edit-block': return Actions.editBlock(ctx.subjects, ctx.blocks.find((x) => x.id === id), refresh);
       case 'add-extra': return Actions.editSession(ctx.subjects, { date: ctx.date }, refresh);
