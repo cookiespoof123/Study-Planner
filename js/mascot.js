@@ -28,8 +28,15 @@ const Mascot = (() => {
     pip: {
       name: 'Pip',
       pal: { b: '#5b67de', o: '#3a43a8', s: '#4a55c8', l: '#93a0ff', a: '#f2c94c' },
-      shapes: [rect(12, 3, 14, 8, 'o'), circ(13, 3, 2, 'a'), rect(6, 21, 10, 24, 'o'), rect(16, 21, 20, 24, 'o'), rrect(3, 7, 23, 22, 5, 'b')],
-      eyes: [8, 16], ey: 12, mx: 12, my: 17,
+      flat: true, // one flat colour, crisp square corners, no outline or shading
+      shapes: [
+        rect(12, 3, 14, 8, 'o'), rect(11, 1, 15, 4, 'a'),       // antenna
+        rect(4, 8, 22, 19, 'b'),                                // blocky body
+        rect(1, 11, 4, 14, 'b'), rect(22, 11, 25, 14, 'b'),     // little arms
+        rect(5, 19, 7, 23, 'b'), rect(9, 19, 11, 23, 'b'),      // four stubby legs
+        rect(15, 19, 17, 23, 'b'), rect(19, 19, 21, 23, 'b'),
+      ],
+      eyes: [8, 16], ey: 10, mx: 12, my: 15,
     },
   };
 
@@ -58,6 +65,7 @@ const Mascot = (() => {
     }
     const filled = (x, y) => g[y] && g[y][x];
     const out = g.map((r) => r.slice());
+    if (c.flat) return (cache[id] = out);
     for (let y = 0; y < R; y++) {
       for (let x = 0; x < R; x++) {
         if (g[y][x] !== 'b') continue;
